@@ -1,39 +1,82 @@
 # -*- coding: utf-8 -*-
-"""Agent 3 缺件告知 —— 假 agent（王文静后续替换此文件）。
+"""Agent 3 缺件告知：将 Agent 2 状态合并成一张预审提示草稿。
 
-契约：agent3_notice(ticket) -> {"ok", "data", "error"}
-  ticket = Agent 2 的 data（含 ticket_id, 材料状态, 清单版本）
-  data   = {ticket_id, 缺件清单, 去哪开, 格式, 告知草稿}
+按 contract.md 接受 ticket = {ticket_id, 材料状态: {材料名: 有/无/待核}, 清单版本}，
+返回缺件清单、去哪开、格式三个以材料名为键的字典及告知草稿。
+不猜测未提供的办事地点/格式，不发送消息，也不代替窗口受理。
 """
-PLACE = {
-    "身份证原件": "本人户籍所在地派出所或政务大厅自助机",
-    "原参保地缴费凭证": "原参保地社保经办机构",
-    "转移接续申请表": "大厅 A 区领表台或网上办事大厅下载",
-    "租房合同": "房东或房屋租赁备案窗口",
-    "提取申请表": "大厅 B 区领表台",
-    "营业执照正副本": "原登记机关",
-    "变更登记申请书": "大厅 C 区领表台",
-    "住所使用证明": "产权方或物业开具",
-}
+
+
+def _response(ok, data=None, code=None, msg=None):
+    return {
+        "ok": ok,
+        "data": data if ok else None,
+        "error": None if ok else {"code": code, "msg": msg},
+    }
+
+
+def _render_notice(missing, where, formats, version):
+    """Render one notice. Kept separate so fallback behavior is testable."""
+    lines = ["办事材料预审提示"]
+    if version:
+        lines.append(f"核对清单版本：{version}")
+    if missing:
+        lines.append("请一次性补齐以下材料：")
+        for name in missing:
+            lines.append(f"- {name}：去哪开/办理地点：{where[name]}；格式要求：{formats[name]}。")
+    else:
+        lines.append("当前清单中没有标记为缺少的材料。")
+    lines.append("本提示仅供办事前预审参考，不构成受理或办理决定；请以窗口工作人员核验结果为准。")
+    return "\n".join(lines)
 
 
 def agent3_notice(ticket):
-    """假实现：把所有「无」的材料合并成一张告知单，一次说全。真实现请整体替换。"""
-    tid = ticket["ticket_id"]
-    status = ticket.get("材料状态", {})
-    missing = [m for m, s in status.items() if s == "无"]
-    where = {m: PLACE.get(m, "相关业务部门") for m in missing}
-    fmt = {m: "原件 1 份" if "原件" in m or "正副本" in m else "纸质 1 份" for m in missing}
-    if missing:
-        lines = ["您这次还缺以下材料，请一次性备齐：" ]
-        for i, m in enumerate(missing, 1):
-            lines.append(f"{i}. {m}（到 {where[m]} 办理，需 {fmt[m]}）")
-        draft = "\n".join(lines)
-    else:
-        draft = "材料齐全，可直接到对应窗口办理。"
-    return {
-        "ok": True,
-        "data": {"ticket_id": tid, "缺件清单": missing, "去哪开": where,
-                 "格式": fmt, "告知草稿": draft},
-        "error": None,
+    """Create a single plain-language notice from Agent 2's checklist result."""
+    if not isinstance(ticket, dict):
+        return _response(False, code="INVALID_TICKET", msg="输入必须是对象")
+
+    ticket_id = ticket.get("ticket_id")
+    if not isinstance(ticket_id, str) or not ticket_id.strip():
+        return _response(False, code="MISSING_TICKET_ID", msg="缺少有效 ticket_id")
+    status = ticket.get("材料状态")
+    if not isinstance(status, dict):
+        return _response(False, code="INVALID_MATERIAL_STATUS", msg="材料状态必须是材料名到状态的对象")
+    if any(not isinstance(name, str) or not name.strip() for name in status):
+        return _response(False, code="INVALID_MATERIAL_NAME", msg="材料名称必须为非空文本")
+    invalid = [name for name, value in status.items()
+               if not isinstance(value, str) or value not in {"有", "无", "待核"}]
+    if invalid:
+        return _response(False, code="INVALID_MATERIAL_STATUS", msg="材料状态只能为有、无或待核")
+
+    missing = [name for name, value in status.items() if value == "无"]
+    pending = [name for name, value in status.items() if value == "待核"]
+    # Agent 2's contract does not supply issuing offices or document formats.
+    # Explicitly ask for confirmation instead of fabricating government rules.
+    where = {name: "清单未注明，请向相关出具单位或受理窗口确认" for name in missing}
+    formats = {name: "清单未注明，请向受理窗口确认纸质/电子及份数要求" for name in missing}
+    version = ticket.get("清单版本")
+    if version is not None and not isinstance(version, str):
+        version = str(version)
+    version = version or ""
+
+    try:
+        draft = _render_notice(missing, where, formats, version)
+    except Exception:
+        # Required fallback: a failed prose render must not leave the resident
+        # without a usable consolidated list. Keep the same safety boundary.
+        draft = "办事材料预审提示\n请一次性补齐以下材料：" + (
+            "\n" + "\n".join(f"- {name}（地点和格式请向受理窗口确认）" for name in missing)
+            if missing else "\n当前清单中没有标记为缺少的材料。"
+        ) + "\n本提示不构成受理或办理决定；请以窗口工作人员核验结果为准。"
+
+    if pending:
+        draft += "\n以下材料仍需人工核实，暂不作为缺件或齐备处理：" + "、".join(pending) + "。"
+
+    data = {
+        "ticket_id": ticket_id,
+        "缺件清单": missing,
+        "去哪开": where,
+        "格式": formats,
+        "告知草稿": draft,
     }
+    return _response(True, data=data)
