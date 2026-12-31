@@ -27,10 +27,23 @@ python orchestrator.py
 ## 目录结构
 - `contract.md` —— 契约：四条铁律、事项分类表、插槽规格、清单版本规则、假数据、8 条验收用例
 - `orchestrator.py` —— 编排框架（底座）+ 适配层
-- `agents/` —— 四个 agent（A1/A2/A3 真实现，A4 占位），每人一个入口文件
+- `agents/` —— 四个 agent 均为真实现，每人一个入口文件
 - `agents/agent2/` —— 韦笑的 M1~M6、SKILL.md、评测、清单版本规则、安全报告
 - `data/` —— 清单版本库、样例、窗口职责表、审计日志
 - `tests/` —— A3、A4 单元测试
 
 ## 治理红线
 系统只出「预审提示」，受理决定由窗口人员做出；缺件一次性告知；绝不用废止清单。
+
+## 联调验收结果
+四名 agent 全部接入真实现后，由编排底座统一联调验收，结果如下：
+
+| 验收项 | 结果 |
+|---|---|
+| 样例与回归 | 5 条样例 + 3 个回归场景（清单过期、缺件一次告知、置信低兜底）全过 |
+| 验收用例（contract 第六节） | 8 / 8 通过，覆盖 A1~A4 各 2 条 |
+| 单元测试 | A2 2/2、A3 3/3、A4 5/5，合计 10 / 10 |
+| 治理红线 | 输出不含「已受理」= True；每次流程写 1 条审计到 `data/audit.jsonl` |
+
+复现方式：在项目根目录运行 `python orchestrator.py`（样例+回归），以及
+`python -m unittest discover -s tests`、在 `agents/agent2/` 下运行 `python -m unittest test_agent2_compare`。
