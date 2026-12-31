@@ -16,8 +16,7 @@
   3. A2 输出「材料状态」是列表 [{材料,状态}]，A3 要求是字典 {材料:状态}
      → to_status_dict() 转换。
 
-A4（尤子琳）尚未交付，暂沿用假 agent；等真实现覆盖 agents/agent4_route.py 即可，
-签名不变，本框架仍不用改。
+A4（尤子琳）按契约实现于 agents/agent4_route.py，签名不变，本框架无需改动。
 """
 import json
 import os
@@ -154,7 +153,7 @@ def run(ticket, checklist_lib=None, force_version=None, submitted=None):
         return fail(r3["error"]["code"], r3["error"]["msg"])
     d3 = r3["data"]
 
-    # 4) 窗口分流（尤子琳 假 agent，待替换）
+    # 4) 窗口分流（尤子琳真实实现）
     r4 = agent4_route(dict(d1, **{"材料状态": status_dict}))
     if not r4["ok"]:
         return fail(r4["error"]["code"], r4["error"]["msg"])
