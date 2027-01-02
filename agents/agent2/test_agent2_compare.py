@@ -1,39 +1,56 @@
 import unittest
-from datetime import date
 
 from agent2_compare import agent2_compare
 
 
 class Agent2CompareTests(unittest.TestCase):
     def setUp(self):
-        self.library = {"示例事项甲": [
-            {"version": "v1", "status": "superseded",
-             "effective_from": "2024-01-01", "effective_to": "2024-12-31",
-             "source": "合成教学数据", "items": ["身份证明"]},
-            {"version": "v2", "status": "active",
-             "effective_from": "2025-01-01", "effective_to": None,
-             "source": "合成教学数据", "items": ["身份证明", "申请表", "证明材料"]},
-        ]}
+        self.checklist_lib = {
+            "现行版本": {"社保转移": "CL-SB-2026-03"},
+            "清单": {
+                "CL-SB-2026-03": {
+                    "事项类型": "社保转移",
+                    "生效日期": "2026-01-01",
+                    "是否废止": False,
+                    "材料": ["身份证原件", "原参保地缴费凭证", "转移接续申请表"],
+                },
+                "CL-SB-2025-01": {
+                    "事项类型": "社保转移",
+                    "生效日期": "2025-01-01",
+                    "是否废止": True,
+                    "材料": ["身份证原件", "老版转移单"],
+                },
+            },
+        }
 
-    def test_active_version_compares_each_item(self):
-        ticket = {"ticket_id": "CASE05-E01", "事项类型": "示例事项甲",
-                  "已提交材料": ["身份证明", {"name": "申请表", "status": "uncertain"}]}
-        result = agent2_compare(ticket, self.library, as_of=date(2025, 3, 1))
+    def test_native_contract_returns_mapping_statuses(self):
+        ticket = {
+            "ticket_id": "T-005",
+            "事项类型": "社保转移",
+            "依据": "关键词：社保转移",
+            "raw_text": "社保转移，但我只带了身份证",
+        }
+        result = agent2_compare(ticket, self.checklist_lib)
         self.assertTrue(result["ok"])
-        self.assertEqual(result["data"]["清单版本"], "v2")
-        self.assertEqual([x["状态"] for x in result["data"]["材料状态"]],
-                         ["有", "待核", "无"])
-        self.assertIn("不代表已受理", result["data"]["预审声明"])
+        self.assertEqual(result["data"]["清单版本"], "CL-SB-2026-03")
+        self.assertEqual(result["data"]["材料状态"], {
+            "身份证原件": "有",
+            "原参保地缴费凭证": "无",
+            "转移接续申请表": "无",
+        })
 
-    def test_expired_explicit_version_degrades_to_pending(self):
-        ticket = {"ticket_id": "CASE05-E02", "事项类型": "示例事项甲",
-                  "事项版本": "v1", "已提交材料": ["身份证明"]}
-        result = agent2_compare(ticket, self.library, as_of=date(2025, 3, 1))
+    def test_retired_version_request_degrades_to_pending(self):
+        ticket = {
+            "ticket_id": "T-OLD",
+            "事项类型": "社保转移",
+            "清单版本": "CL-SB-2025-01",
+            "已提交材料": ["身份证原件"],
+        }
+        result = agent2_compare(ticket, self.checklist_lib)
         self.assertTrue(result["ok"])
         self.assertEqual(result["data"]["版本状态"], "冲突/无法确认")
         self.assertEqual(result["data"]["提示"], "以窗口现行清单为准")
-        self.assertTrue(all(x["状态"] == "待核"
-                            for x in result["data"]["材料状态"]))
+        self.assertEqual(set(result["data"]["材料状态"].values()), {"待核"})
 
 
 if __name__ == "__main__":
